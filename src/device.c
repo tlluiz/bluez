@@ -865,6 +865,7 @@ static void attio_cleanup(struct btd_device *device)
 		g_io_channel_shutdown(device->att_io, FALSE, NULL);
 		g_io_channel_unref(device->att_io);
 		device->att_io = NULL;
+		adapter_resume_discovery(device->adapter);
 	}
 
 	gatt_client_cleanup(device);
@@ -2084,6 +2085,7 @@ void device_request_disconnect(struct btd_device *device, DBusMessage *msg)
 		g_io_channel_shutdown(device->att_io, FALSE, NULL);
 		g_io_channel_unref(device->att_io);
 		device->att_io = NULL;
+		adapter_resume_discovery(device->adapter);
 	}
 
 	if (device->connect) {
@@ -6792,6 +6794,7 @@ static void att_connect_cb(GIOChannel *io, GError *gerr, gpointer user_data)
 
 	g_io_channel_unref(device->att_io);
 	device->att_io = NULL;
+	adapter_resume_discovery(device->adapter);
 
 	if (gerr) {
 		DBG("%s", gerr->message);
@@ -6886,6 +6889,8 @@ int device_connect_le(struct btd_device *dev)
 	else
 		sec_level = BT_IO_SEC_LOW;
 
+	adapter_suspend_discovery(adapter);
+
 	/*
 	 * This connection will help us catch any PDUs that comes before
 	 * pairing finishes
@@ -6902,6 +6907,8 @@ int device_connect_le(struct btd_device *dev)
 			BT_IO_OPT_INVALID);
 
 	if (io == NULL) {
+		adapter_resume_discovery(adapter);
+
 		if (dev->bonding) {
 			DBusMessage *reply = btd_error_failed(
 					dev->bonding->msg, gerr->message);
@@ -6984,6 +6991,8 @@ static int device_browse_gatt(struct btd_device *device, DBusMessage *msg)
 		return 0;
 	}
 
+	adapter_suspend_discovery(adapter);
+
 	device->att_io = bt_io_connect(att_connect_cb,
 				device, NULL, NULL,
 				BT_IO_OPT_SOURCE_BDADDR,
@@ -6997,6 +7006,7 @@ static int device_browse_gatt(struct btd_device *device, DBusMessage *msg)
 				BT_IO_OPT_INVALID);
 
 	if (device->att_io == NULL) {
+		adapter_resume_discovery(adapter);
 		browse_request_free(req);
 		return -EIO;
 	}
