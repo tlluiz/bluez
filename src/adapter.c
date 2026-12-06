@@ -304,7 +304,7 @@ struct btd_adapter {
 					 * without delay */
 	uint8_t discovery_type;		/* current active discovery type */
 	uint8_t discovery_enable;	/* discovery enabled/disabled */
-	bool discovery_suspended;	/* discovery has been suspended */
+	unsigned int discovery_suspended; /* discovery suspend refcount */
 	bool discovery_discoverable;	/* discoverable while discovering */
 	GSList *discovery_list;		/* list of discovery clients */
 	GSList *set_filter_list;	/* list of clients that specified
@@ -2133,13 +2133,14 @@ static void suspend_discovery_complete(uint8_t status, uint16_t length,
 	}
 }
 
-static void suspend_discovery(struct btd_adapter *adapter)
+void adapter_suspend_discovery(struct btd_adapter *adapter)
 {
 	struct mgmt_cp_stop_discovery cp;
 
 	DBG("");
 
-	adapter->discovery_suspended = true;
+	if (adapter->discovery_suspended++)
+		return;
 
 	/*
 	 * If there are no clients discovering right now, then there is
@@ -2169,11 +2170,12 @@ static void suspend_discovery(struct btd_adapter *adapter)
 				suspend_discovery_complete, adapter, NULL);
 }
 
-static void resume_discovery(struct btd_adapter *adapter)
+void adapter_resume_discovery(struct btd_adapter *adapter)
 {
 	DBG("");
 
-	adapter->discovery_suspended = false;
+	if (!adapter->discovery_suspended || --adapter->discovery_suspended)
+		return;
 
 	/*
 	 * If there are no clients discovering right now, then there is
@@ -8137,6 +8139,7 @@ static void adapter_stop(struct btd_adapter *adapter)
 	adapter->current_discovery_filter = NULL;
 
 	set_discovery_discoverable(adapter, false);
+	adapter->discovery_suspended = 0;
 	adapter->discovering = false;
 
 	while (adapter->connections) {
@@ -8942,7 +8945,7 @@ static void bonding_complete(struct btd_adapter *adapter,
 	if (device != NULL)
 		device_bonding_complete(device, addr_type, status);
 
-	resume_discovery(adapter);
+	adapter_resume_discovery(adapter);
 
 	check_oob_bonding_complete(adapter, bdaddr, status);
 }
@@ -9033,7 +9036,7 @@ int adapter_create_bonding(struct btd_adapter *adapter, const bdaddr_t *bdaddr,
 					uint8_t addr_type,
 					enum mgmt_io_capability io_cap)
 {
-	suspend_discovery(adapter);
+	adapter_suspend_discovery(adapter);
 
 	return adapter_bonding_attempt(adapter, bdaddr, addr_type, io_cap);
 }
