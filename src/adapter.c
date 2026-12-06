@@ -2190,6 +2190,21 @@ static void resume_discovery(struct btd_adapter *adapter)
 	trigger_start_discovery(adapter, IDLE_DISCOV_TIMEOUT);
 }
 
+static bool has_pending_auto_connect(struct btd_adapter *adapter)
+{
+	GSList *l;
+
+	for (l = adapter->connect_list; l; l = g_slist_next(l)) {
+		struct btd_device *dev = l->data;
+
+		if (!btd_device_bdaddr_type_connected(dev,
+					btd_device_get_bdaddr_type(dev)))
+			return true;
+	}
+
+	return false;
+}
+
 static void discovering_callback(uint16_t index, uint16_t length,
 					const void *param, void *user_data)
 {
@@ -2240,7 +2255,9 @@ static void discovering_callback(uint16_t index, uint16_t length,
 
 	switch (adapter->discovery_enable) {
 	case 0x00:
-		if (adapter->no_scan_restart_delay)
+		if (adapter->no_scan_restart_delay &&
+				(adapter->client ||
+				!has_pending_auto_connect(adapter)))
 			trigger_start_discovery(adapter, 0);
 		else
 			trigger_start_discovery(adapter, IDLE_DISCOV_TIMEOUT);
